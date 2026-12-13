@@ -1,5 +1,6 @@
 import { extractiveSummary, rouge, wordCount, newNumberStrings, MAX_CHARS } from './engine.js';
 import { samples } from './samples.js';
+import { modelExamples } from './model-examples.js';
 import { readDocument } from './document-import.js';
 import { API_BASE_URL, resolveApiBase } from './config.js';
 
@@ -153,6 +154,21 @@ function loadSample(key) {
   renderProvenance(); updateFields(); setError(); setFocusResults(false); showView('demo');
   $('reference-details').open = false;
 }
+// Show the saved mT5 & ViT5 outputs for a library sample without calling the backend.
+function loadModelExample(key) {
+  if (state.busy) return;
+  const saved = modelExamples.examples[key];
+  if (!saved?.mt5 || !saved?.vit5) return;
+  loadSample(key);
+  const sample = state.sample;
+  state.run = {
+    id: `example-${key}`, createdAt: modelExamples.generatedAt, source: sample.text, reference: sample.reference,
+    sampleKey: key, title: `${sample.title} · Ví dụ mT5 & ViT5`, models: ['mt5', 'vit5'],
+    maxSentences: Number($('sentence-limit').value), status: 'complete', precomputed: true,
+    results: ['mt5', 'vit5'].map(model => ({...clone(saved[model]), precomputed: true})),
+  };
+  scoreRun(state.run); renderRun();
+}
 function renderLibrary() {
   const query = searchText($('sample-search').value.trim());
   const filtered = samples.filter(sample => (state.filter === 'all' || sample.kind === state.filter)
@@ -170,7 +186,13 @@ function renderLibrary() {
     preview.append(node('summary', '', 'Đọc trước bài báo'), node('p', '', sample.text));
     const use = node('button', 'sample-use', 'Đưa vào demo ↗');
     use.addEventListener('click', () => loadSample(sample.key));
-    card.append(meta, preview, use); $('sample-library').append(card);
+    card.append(meta, preview, use);
+    if (modelExamples.examples[sample.key]) {
+      const example = node('button', 'sample-use sample-example', 'Xem ví dụ mT5 & ViT5 ↗');
+      example.addEventListener('click', () => loadModelExample(sample.key));
+      card.append(example);
+    }
+    $('sample-library').append(card);
   });
   $('library-empty').hidden = filtered.length !== 0;
 }
@@ -197,6 +219,7 @@ function renderRun() {
     const card = node('article', 'result-card');
     const title = node('div', 'result-model', result.label);
     title.append(node('span', '', result.model === 'extractive' ? 'TRÍCH XUẤT' : `FINE-TUNE · ${(result.device || '').toUpperCase()}`));
+    if (result.precomputed) title.append(node('span', 'example-tag', 'VÍ DỤ CÓ SẴN'));
     card.append(title, node('p', 'summary-text', result.summary || '(Mô hình sinh kết quả rỗng.)'));
     const metrics = node('div', 'result-metrics');
     if (result.input_tokens != null) {
@@ -221,6 +244,9 @@ function renderRun() {
       details.append(list); card.append(details);
     }
     $('results').append(card);
+  }
+  if (run?.precomputed && run.results.length) {
+    $('results').prepend(node('p', 'notice example-notice', `Ví dụ có sẵn: đầu ra thật của checkpoint mT5-small và ViT5-base (run04/best) trên bài này, chạy trên ${(run.results[0].device || 'cpu').toUpperCase()} ngày ${new Date(run.createdAt).toLocaleDateString('vi-VN')}. Không gọi mô hình khi xem; nhấn Tóm tắt để chạy lại trực tiếp.`));
   }
   if (run?.results.length && run.reference.trim()) {
     const reference = node('details', 'reference-preview');
@@ -351,6 +377,7 @@ document.querySelectorAll('.brand,.footer-brand').forEach(link => link.addEventL
 document.querySelectorAll('[data-model]').forEach(button => button.addEventListener('click', () => {
   state.selected = button.dataset.model; $('compare').checked = false; syncMethod(); setError();
 }));
+document.querySelectorAll('[data-example]').forEach(button => button.addEventListener('click', () => loadModelExample(button.dataset.example)));
 document.querySelectorAll('[data-sample]').forEach(button => button.addEventListener('click', () => loadSample(button.dataset.sample)));
 document.querySelectorAll('[data-filter]').forEach(button => button.addEventListener('click', () => {
   state.filter = button.dataset.filter;

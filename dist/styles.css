@@ -140,6 +140,10 @@ select{font:inherit;border:1px solid #dce4d3;color:#58704a;background:#fff;borde
 .sample-preview p{max-height:270px;overflow:auto;color:#75886a;line-height:1.9;font-size:12px;padding-right:8px;white-space:pre-wrap;overflow-wrap:anywhere}
 .sample-use{width:100%;background:#f1f6e8;border:1px solid #dde7ce;border-radius:6px;padding:10px 12px;color:#59764a;font-size:11px;text-align:left;display:flex;justify-content:space-between}
 .sample-use:hover{background:#e2edce;border-color:#bdd39b}
+.sample-example{margin-top:8px;background:#fff;color:var(--green)}
+.samples .example-button{background:var(--lime);border-color:#cfdc86;color:var(--green);font-weight:600}
+.result-model .example-tag{background:var(--lime);color:var(--green)}
+.example-notice{background:#f2f6e9;border-color:#dce6cd;color:#5f7550;margin:12px 0 0}
 .library-empty{text-align:center;border:1px dashed #d6e0ca;padding:35px;color:#96a487;border-radius:9px;font-size:13px}
 .library-attribution{font-size:10px;line-height:1.9;color:#99a58b;margin:24px 0 0;max-width:1000px}
 .library-attribution a{color:#81956f;text-decoration:underline;text-underline-offset:3px}

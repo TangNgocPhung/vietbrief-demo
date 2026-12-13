@@ -1,15 +1,26 @@
 import { extractiveSummary, rouge, wordCount, newNumberStrings, MAX_CHARS } from './engine.js';
 import { samples } from './samples.js';
 import { readDocument } from './document-import.js';
+import { API_BASE_URL, resolveApiBase } from './config.js';
 
 const $ = id => document.getElementById(id);
 const isGitHubPages = location.hostname.endsWith('.github.io');
+const apiBase = resolveApiBase({
+  search: location.search,
+  hostname: location.hostname,
+  protocol: location.protocol,
+  configuredBase: API_BASE_URL,
+});
+const isRemoteApi = Boolean(apiBase);
+const shouldProbeBackend = !isGitHubPages || isRemoteApi;
+const apiUrl = path => `${apiBase}${path}`;
 const names = { extractive: 'Trích xuất câu', mt5: 'mT5-small', vit5: 'ViT5-base' };
 const emptyMarkup = $('results').innerHTML;
 const state = {
   selected: 'extractive', backend: null, checkedOnce: false, busy: false,
   sample: null, inputTitle: 'Bài nhập của bạn', inputNote: '', run: null,
   history: [], filter: 'all', controller: null, manuallyCancelled: false,
+  pollTimer: null,
 };
 const clone = value => JSON.parse(JSON.stringify(value));
 const number = value => Number(value).toLocaleString('vi-VN');
@@ -51,8 +62,12 @@ function syncMethod() {
   if ($('compare').checked) {
     $('method-notice').textContent = 'Chạy mT5 rồi ViT5 trên cùng bài báo. Mỗi lần chỉ giữ một mô hình trong bộ nhớ; từng kết quả sẽ hiện ngay khi hoàn tất.';
   } else if (state.selected === 'extractive') {
-    $('method-notice').textContent = isGitHubPages
+    $('method-notice').textContent = state.backend?.preparing
+      ? (state.backend.bootstrap?.message || 'Máy chủ đang tải checkpoint mT5 & ViT5; bạn có thể dùng trích xuất câu trong lúc chờ.')
+      : isGitHubPages && !isRemoteApi
       ? 'GitHub Pages chọn câu có sẵn ngay trong trình duyệt. mT5/ViT5 chạy trong bản Python trên máy có checkpoint.'
+      : isRemoteApi && !state.backend
+      ? 'Chưa kết nối được máy chủ AI (máy chủ có thể đang khởi động lại). Bạn có thể dùng trích xuất câu hoặc nhấn nút ↻ sau vài giây.'
       : 'Chọn câu có sẵn trong bài theo tần suất âm tiết; đây không phải đầu ra của mT5/ViT5.';
   } else {
     $('method-notice').textContent = 'Dùng checkpoint fine-tune đã đánh giá. Đọc tối đa 512 token, sinh tối đa 128 token mới; đầu vào dài hơn sẽ có cảnh báo.';
@@ -60,27 +75,44 @@ function syncMethod() {
 }
 async function checkBackend() {
   if (state.busy) return;
+  if (state.pollTimer) { clearTimeout(state.pollTimer); state.pollTimer = null; }
   $('refresh-connection').disabled = true;
-  if (!isGitHubPages) {
+  if (shouldProbeBackend) {
+    if (isRemoteApi && !state.checkedOnce) $('connection-status').textContent = 'Đang kết nối máy chủ AI…';
     try {
-      const response = await fetch('/api/status', {signal: AbortSignal.timeout(5000), cache: 'no-store'});
+      const response = await fetch(apiUrl('/api/status'), {
+        signal: AbortSignal.timeout(isRemoteApi ? 20000 : 5000),
+        cache: 'no-store',
+      });
       const data = response.ok ? await response.json() : null;
       state.backend = data?.service === 'vietbrief' ? data : null;
     } catch { state.backend = null; }
   }
   const ready = ['mt5', 'vit5'].filter(canUse);
-  $('connection-status').textContent = isGitHubPages ? 'GitHub Pages · Trình duyệt'
+  const preparing = !!state.backend?.preparing;
+  $('connection-status').textContent = isGitHubPages && !isRemoteApi ? 'GitHub Pages · Trình duyệt'
+    : preparing ? 'Đang tải checkpoint…'
     : ready.length ? `${ready.length} mô hình sẵn sàng · ${state.backend.device}`
-    : state.backend ? 'Python đã kết nối · Chờ checkpoint' : 'Chế độ trình duyệt';
-  if (!state.checkedOnce && ready.length) state.selected = ready.includes('mt5') ? 'mt5' : ready[0];
+    : state.backend ? 'Python đã kết nối · Chờ checkpoint'
+    : isRemoteApi ? 'Máy chủ AI tạm ngoại tuyến · Trình duyệt'
+    : 'Chế độ trình duyệt';
+  if (ready.length && (!state.checkedOnce || state.selected === 'extractive')) {
+    if (!state.checkedOnce || !state.run) state.selected = ready.includes('mt5') ? 'mt5' : ready[0];
+  }
   if (!canUse(state.selected)) state.selected = 'extractive';
   if (!canUse('mt5') || !canUse('vit5')) $('compare').checked = false;
   state.checkedOnce = true;
   document.querySelectorAll('[data-model-status]').forEach(cell => {
-    cell.textContent = canUse(cell.dataset.modelStatus) ? 'Đã kết nối · run04' : isGitHubPages ? 'Dùng trong bản Python' : 'Chưa sẵn sàng';
+    cell.textContent = canUse(cell.dataset.modelStatus) ? 'Đã kết nối · run04'
+      : preparing ? 'Đang tải checkpoint…'
+      : isGitHubPages && !isRemoteApi ? 'Dùng trong bản Python'
+      : 'Chưa sẵn sàng';
   });
   $('refresh-connection').disabled = state.busy;
   syncMethod();
+  if (preparing) {
+    state.pollTimer = setTimeout(() => { checkBackend(); }, 4000);
+  }
 }
 function setFocusResults(active) {
   $('workspace').classList.toggle('results-focus', active);
@@ -281,9 +313,13 @@ async function run() {
         result = extractiveSummary(text, {maxSentences: current.maxSentences});
         result.seconds = (performance.now() - began) / 1000;
       } else {
-        const response = await fetch('/api/summarize', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text, model: key}), signal: state.controller.signal });
+        const response = await fetch(apiUrl('/api/summarize'), { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text, model: key}), signal: state.controller.signal });
         let data;
-        try { data = await response.json(); } catch { throw new Error('Máy chủ không trả về dữ liệu hợp lệ. Hãy kiểm tra cửa sổ Python.'); }
+        try { data = await response.json(); } catch {
+          throw new Error(isRemoteApi
+            ? 'Máy chủ AI không trả về dữ liệu hợp lệ. Hãy kiểm tra trạng thái Hugging Face Space rồi thử lại.'
+            : 'Máy chủ không trả về dữ liệu hợp lệ. Hãy kiểm tra cửa sổ Python.');
+        }
         if (!response.ok) throw new Error(data.error || 'Không thể tạo bản tóm tắt.');
         result = data;
       }

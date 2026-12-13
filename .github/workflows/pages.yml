@@ -26,6 +26,21 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v6
+      - name: Inject remote API URL if configured
+        if: ${{ vars.VIETBRIEF_API_BASE != '' }}
+        env:
+          VIETBRIEF_API_BASE: ${{ vars.VIETBRIEF_API_BASE }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const file = "dist/config.js";
+            const src = fs.readFileSync(file, "utf8");
+            const next = src.replace(
+              /export const API_BASE_URL = .*?;/,
+              `export const API_BASE_URL = ${JSON.stringify(process.env.VIETBRIEF_API_BASE.trim())};`
+            );
+            fs.writeFileSync(file, next, "utf8");
+          '
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload static website

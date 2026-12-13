@@ -1,0 +1,36 @@
+name: Sync to Hugging Face Space
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'requirements-space.txt'
+      - 'server.py'
+      - 'inference.py'
+      - 'model_bootstrap.py'
+      - 'dist/**'
+      - 'README.md'
+  workflow_dispatch:
+
+jobs:
+  sync:
+    if: ${{ vars.HF_SPACE_ID != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Push to Hugging Face Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE_ID: ${{ vars.HF_SPACE_ID }}
+        run: |
+          if [ -z "$HF_TOKEN" ]; then
+            echo "Missing HF_TOKEN secret. Add a Hugging Face Write token in repository Secrets." >&2
+            exit 1
+          fi
+          SPACE_ID=$(printf '%s' "$HF_SPACE_ID" | sed 's|^[[:space:]]*||; s|[[:space:]]*$||; s|^https://huggingface.co/spaces/||; s|/$||')
+          git push --force "https://user:${HF_TOKEN}@huggingface.co/spaces/${SPACE_ID}" HEAD:main

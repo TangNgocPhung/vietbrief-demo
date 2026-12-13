@@ -1,3 +1,13 @@
+---
+title: VietBrief
+emoji: 📰
+colorFrom: green
+colorTo: gray
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # VietBrief — Demo tóm tắt tin tức tiếng Việt
 
 Web demo dựa trên notebook `NLP_Nhóm_3_Cuối_kỳ (8).ipynb` và PDF `NHÓM 5 · MÔN XỬ LÝ NGÔN NGỮ TỰ NHIÊN.pdf`.
@@ -12,7 +22,7 @@ Web demo dựa trên notebook `NLP_Nhóm_3_Cuối_kỳ (8).ipynb` và PDF `NHÓM
 - Sửa tham chiếu và tính lại ROUGE mà không chạy lại mô hình. Sửa nội dung bài mẫu sẽ gỡ tham chiếu mẫu để tránh chấm nhầm. Kết quả cũ có cảnh báo khi đầu vào/tham chiếu đã thay đổi.
 - Cờ chuỗi chữ số mới dùng cùng cách dò `\d+` như phần phân tích lỗi trong notebook: chỉ gợi ý rà soát, không tự kết luận đúng/sai hoặc tính điểm trung thực.
 - Lịch sử tối đa 5 lần chạy trong bộ nhớ của phiên, không dùng localStorage; tải lại trang sẽ mất lịch sử. Khôi phục được bài gốc, tham chiếu và kết quả mà không chạy lại.
-- Xuất kết quả TXT hoặc JSON kèm đầu vào, tham chiếu, thông số và trạng thái hoàn tất/một phần. Thư viện, lịch sử và xuất kết quả hoạt động trên GitHub Pages; checkpoint chỉ chạy qua Python cục bộ.
+- Xuất kết quả TXT hoặc JSON kèm đầu vào, tham chiếu, thông số và trạng thái hoàn tất/một phần. Thư viện, lịch sử và xuất kết quả hoạt động trên GitHub Pages; checkpoint chạy trên máy cục bộ hoặc máy chủ Python (ví dụ Hugging Face Spaces).
 
 ## Lấy mã nguồn từ GitHub
 
@@ -30,7 +40,33 @@ Mở **http://127.0.0.1:8765** để thử chế độ trích xuất câu. Kho m
 
 Kho mã nguồn được công khai theo lựa chọn của chủ sở hữu để dùng GitHub Pages. Workflow `.github/workflows/pages.yml` xuất bản **chỉ thư mục `dist/`** khi đẩy thay đổi giao diện lên `main`, hoặc khi chạy thủ công từ tab Actions. Mã máy chủ Python, checkpoint và cấu hình riêng của máy không được đóng vào website.
 
-Trên tên miền `github.io`, web tự chọn chế độ **Trích xuất câu**, không gọi API Python và ghi rõ mT5/ViT5 cần chạy trong bản cục bộ. Các chức năng bài mẫu, tải TXT/PDF/Word (.docx), tính ROUGE, sao chép và tải kết quả vẫn dùng được trên Pages.
+Mặc định trên tên miền `github.io`, web chọn chế độ **Trích xuất câu** và không gọi API Python. Khi cấu hình địa chỉ backend từ xa (qua biến repository `VIETBRIEF_API_BASE`, tệp `dist/config.js`, hoặc tham số `?api=https://...`), giao diện GitHub Pages sẽ kết nối tới máy chủ Python (như Hugging Face Spaces) để mở khóa **mT5-small**, **ViT5-base** và **So sánh mT5 & ViT5**.
+
+## Triển khai trực tuyến (Hugging Face Spaces + GitHub Pages)
+
+Dự án đã chuẩn bị sẵn `Dockerfile`, `requirements-space.txt`, `model_bootstrap.py` và workflow `.github/workflows/hf-space.yml` để chạy cả **mT5-small** và **ViT5-base** miễn phí trên **Hugging Face Spaces** (gói **CPU Basic · 2 vCPU · 16 GB RAM**):
+
+1. **Tạo Space mới trên Hugging Face:**
+   - Chọn **SDK: Docker** (Blank), **Hardware: CPU basic (free)**, Public.
+2. **Đưa mã nguồn lên Space (chọn 1 trong 2 cách):**
+   - **Tự động qua GitHub Actions:** Trong repo GitHub vào **Settings → Secrets and variables → Actions**:
+     - Thêm Secret `HF_TOKEN` (Hugging Face Access Token quyền **Write**).
+     - Thêm Variable `HF_SPACE_ID` (dạng `<hf-username>/<space-name>`, ví dụ `TangNgocPhung/vietbrief-demo`).
+     - Vào tab **Actions → Sync to Hugging Face Space → Run workflow**.
+   - **Hoặc đẩy thủ công bằng Git:** `git push --force https://user:<HF_TOKEN>@huggingface.co/spaces/<hf-username>/<space-name> main`
+3. **Nối checkpoint cho Space (trong Space → Settings → Variables and secrets):**
+   - **Cách nhanh từ Google Drive:** Đảm bảo thư mục Drive đã bật chia sẻ **Bất kỳ ai có đường liên kết (Người xem)**, rồi thêm Variable:
+     - `GDRIVE_FOLDER_URL` = link thư mục Google Drive chứa checkpoint (hỗ trợ cả thư mục đã giải nén lẫn các tệp `.zip` như `003`–`006`, tự động giải nén và dò `best/` + `test_info.json`).
+   - **Cách ổn định nhất (khuyên dùng nếu Google Drive giới hạn lượt tải):** Tải thư mục checkpoint lên một **Hugging Face Model repo** (có thể để Private kèm Secret `HF_TOKEN`), rồi thêm Variable:
+     - `HF_MODEL_REPO` = `<hf-username>/<model-repo-name>`
+   - Mặc định `Dockerfile` đã bật `CORS_ALLOW_ORIGINS=https://tangngocphung.github.io` để GitHub Pages gọi được API của Space.
+4. **Nối GitHub Pages hiện tại vào Space:**
+   - Lấy URL chạy trực tiếp của Space (dạng `https://<hf-username>-<space-name>.hf.space` — lưu ý dùng đúng tên miền `.hf.space`, không phải `huggingface.co/spaces/...`).
+   - Trong repo GitHub vào **Settings → Secrets and variables → Actions → Variables**, thêm:
+     - `VIETBRIEF_API_BASE` = `https://<hf-username>-<space-name>.hf.space`
+   - Vào **Actions → Deploy GitHub Pages → Run workflow** (hoặc thử nhanh ngay bằng cách mở `https://tangngocphung.github.io/vietbrief-demo/?api=https://<hf-username>-<space-name>.hf.space`).
+
+Sau khi hoàn tất, cả link **Hugging Face Space** lẫn link **GitHub Pages** đều mở khóa **mT5-small**, **ViT5-base** và **So sánh mT5 & ViT5**.
 
 ## Trạng thái trên máy này
 

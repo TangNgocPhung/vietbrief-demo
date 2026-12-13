@@ -35,6 +35,11 @@ class ModelService:
         self.lock = threading.Lock()
         self.cache = {}
         self.device = None
+        self.discovered_paths: dict[str, Path] = {}
+        self.bootstrap = None
+
+    def set_discovered_paths(self, paths: dict[str, Path]):
+        self.discovered_paths = {key: Path(path) for key, path in paths.items()}
 
     def config(self) -> dict:
         if not self.config_path.exists():
@@ -58,7 +63,8 @@ class ModelService:
                     base = self.config_path.parent / base
                 value = str(base / 'pretrained' / key / config.get('run', 'kaggle_run01') / 'best')
         if not value:
-            return None
+            discovered = self.discovered_paths.get(key)
+            return discovered.expanduser() if discovered is not None else None
         if not isinstance(value, str):
             raise DemoError(f'Cấu hình {key} cần là đường dẫn dạng chuỗi.', 503)
         path = Path(value).expanduser()
@@ -83,13 +89,33 @@ class ModelService:
         return dict(available=True, reason='Đã tìm thấy checkpoint và thông tin đánh giá; trọng số sẽ được nạp khi chạy.')
 
     def status(self) -> dict:
+        boot = self.bootstrap.snapshot() if self.bootstrap else None
         try:
             models = {key: self.model_status(key) for key in LABELS}
         except DemoError as exc:
             models = {key: dict(available=False, reason=str(exc)) for key in LABELS}
+        if boot:
+            if boot.get('preparing'):
+                for info in models.values():
+                    if not info['available']:
+                        info['reason'] = boot.get('message') or 'Đang tải checkpoint về máy chủ…'
+            elif boot.get('state') == 'error' and boot.get('message'):
+                for key, info in models.items():
+                    if not info['available'] and self.model_path(key) is None:
+                        info['reason'] = boot['message']
         # Avoid importing heavyweight torch at startup just for the status badge.
-        return dict(service='vietbrief', models=models, device=self.device.upper() if self.device else 'tự chọn GPU / CPU', generation=GENERATION,
-                    max_input_tokens=512, max_characters=MAX_CHARS)
+        payload = dict(
+            service='vietbrief',
+            models=models,
+            device=self.device.upper() if self.device else 'tự chọn GPU / CPU',
+            generation=GENERATION,
+            max_input_tokens=512,
+            max_characters=MAX_CHARS,
+            preparing=bool(boot and boot.get('preparing')),
+        )
+        if boot and boot.get('state') != 'idle':
+            payload['bootstrap'] = boot
+        return payload
 
     def clear_cache(self):
         self.cache.clear()

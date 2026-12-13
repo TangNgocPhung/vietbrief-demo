@@ -1,0 +1,9 @@
+# Dependencies for Docker / Hugging Face Spaces CPU deployment
+# (PyTorch CPU wheel is installed separately in Dockerfile to keep image small.)
+transformers==4.46.3
+tokenizers==0.20.3
+sentencepiece==0.2.0
+protobuf>=3.20,<6
+safetensors>=0.4.1
+huggingface_hub>=0.25,<1
+gdown>=5.2,<6

@@ -11,7 +11,7 @@ test('sanitizes remote API URLs and rejects unsafe schemes or credentials', () =
   assert.equal(sanitizeApiBase(''), '');
 });
 
-test('uses configured API base only on GitHub Pages unless overridden via ?api=', () => {
+test('uses configured API base only on static hosts unless overridden via ?api=', () => {
   const configured = 'https://tangngocphung-vietbrief-demo.hf.space';
   assert.equal(
     resolveApiBase({ hostname: 'tangngocphung.github.io', configuredBase: configured }),
@@ -24,6 +24,10 @@ test('uses configured API base only on GitHub Pages unless overridden via ?api='
   assert.equal(
     resolveApiBase({ hostname: 'tangngocphung-vietbrief-demo.hf.space', configuredBase: configured }),
     '',
+  );
+  assert.equal(
+    resolveApiBase({ hostname: 'ngocphung-nlp.static.hf.space', configuredBase: configured }),
+    configured,
   );
   assert.equal(
     resolveApiBase({

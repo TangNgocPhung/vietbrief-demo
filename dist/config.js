@@ -1,4 +1,4 @@
-// Remote Python backend URL for GitHub Pages (e.g. 'https://<user>-vietbrief-demo.hf.space').
+// Remote Python backend URL for GitHub Pages / static Spaces (e.g. 'https://<user>-vietbrief-demo.hf.space').
 // Leave empty to run browser-only extractive mode on GitHub Pages.
 // Local server (127.0.0.1) and the Hugging Face Space itself always use same-origin /api/*.
 export const API_BASE_URL = '';
@@ -26,7 +26,8 @@ export function resolveApiBase({ search = '', hostname = '', protocol = 'https:'
   const params = new URLSearchParams(search);
   const override = sanitizeApiBase(params.get('api') || '', protocol);
   if (override) return override;
-  if (hostname.endsWith('.github.io')) {
+  // Static hosts (GitHub Pages, static Hugging Face Spaces) have no /api/* of their own.
+  if (hostname.endsWith('.github.io') || hostname.endsWith('.static.hf.space')) {
     return sanitizeApiBase(configuredBase, protocol);
   }
   return '';

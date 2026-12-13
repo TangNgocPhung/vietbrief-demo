@@ -1,0 +1,86 @@
+name: Sync dist to static Hugging Face Space
+
+# Publishes only the browser app (dist/) to a Hugging Face Space created with
+# SDK "Static". Live mT5/ViT5 inference is not available there; the precomputed
+# examples and the extractive mode work in the browser.
+#
+# Setup: repository Secret HF_TOKEN (Write token) and Variable
+# HF_STATIC_SPACE_ID (e.g. NgocPhung/NLP).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'dist/**'
+      - '.github/workflows/hf-static-space.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: hf-static-space
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: ${{ vars.HF_STATIC_SPACE_ID != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+      - name: Inject remote API URL if configured
+        if: ${{ vars.VIETBRIEF_API_BASE != '' }}
+        env:
+          VIETBRIEF_API_BASE: ${{ vars.VIETBRIEF_API_BASE }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const file = "dist/config.js";
+            const src = fs.readFileSync(file, "utf8");
+            fs.writeFileSync(file, src.replace(
+              /export const API_BASE_URL = .*?;/,
+              `export const API_BASE_URL = ${JSON.stringify(process.env.VIETBRIEF_API_BASE.trim())};`
+            ), "utf8");
+          '
+      - name: Build Space folder
+        run: |
+          mkdir site
+          cp -r dist/. site/
+          cat > site/README.md <<'EOF'
+          ---
+          title: VietBrief
+          emoji: 📰
+          colorFrom: green
+          colorTo: gray
+          sdk: static
+          app_file: index.html
+          pinned: false
+          ---
+
+          # VietBrief — Demo tóm tắt tin tức tiếng Việt
+
+          Bản giao diện tĩnh, đồng bộ tự động từ thư mục `dist/` của
+          https://github.com/TangNgocPhung/vietbrief-demo.
+          Gồm ví dụ có sẵn của mT5-small và ViT5-base (run04/best) trên 6 bài mẫu
+          và chế độ trích xuất câu chạy trong trình duyệt.
+          EOF
+      - name: Upload to Hugging Face Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          SPACE_ID: ${{ vars.HF_STATIC_SPACE_ID }}
+        run: |
+          if [ -z "$HF_TOKEN" ]; then
+            echo "Missing HF_TOKEN secret. Add a Hugging Face Write token in repository Secrets." >&2
+            exit 1
+          fi
+          pip install --quiet "huggingface_hub>=0.30"
+          python - <<'EOF'
+          import os
+          from huggingface_hub import HfApi
+          space = os.environ['SPACE_ID'].strip().removeprefix('https://huggingface.co/spaces/').strip('/')
+          HfApi(token=os.environ['HF_TOKEN']).upload_folder(
+              repo_id=space, repo_type='space', folder_path='site',
+              # Replace the Space's files with dist/ (.gitattributes is always kept).
+              delete_patterns=['*'],
+              commit_message=f"Sync dist/ from GitHub {os.environ['GITHUB_SHA'][:7]}",
+          )
+          print(f'Uploaded to https://huggingface.co/spaces/{space}')
+          EOF
